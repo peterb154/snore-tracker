@@ -34,14 +34,15 @@ Settings → Personal Hotspot is open, so if the Pi drops off, open that page un
 ```bash
 git clone https://github.com/peterb154/snore-tracker ~/snore-tracker
 ~/snore-tracker/deploy/install.sh   # uv, deps, model, systemd timers
-nano ~/snore-tracker/.env           # SNORE_MIC, SNORE_TOKEN, DEPLOY_TOKEN
+nano ~/snore-tracker/.env           # SNORE_MIC, SNORE_TOKEN
 ```
 
-Deploys work like every other app in `local_network`: a push to `main` fires the n8n
-*Deploy: snore-tracker* workflow, which calls `POST /api/deploy` with `DEPLOY_TOKEN`. That runs
-`git pull --ff-only`, `uv sync --frozen --no-dev` and restarts `snore-web`; n8n emails on failure.
-It returns 409 while `snore-analyze` or another deploy is running (a recording is unaffected);
-avoid pushing right before 08:30, since analysis can still start mid-sync.
+Deploys poll GitHub: `snore-autodeploy.timer` (root) runs `/usr/local/sbin/snore-autodeploy`, a
+root-owned copy of `deploy/autodeploy.sh`, every 2 minutes. If `origin/main` moved since the last
+successful deploy (`/var/lib/snore-tracker-deployed`), it runs `git merge --ff-only` and
+`uv sync --frozen --no-dev` as `pi` and restarts `snore-web`. While `snore-analyze` runs it waits for
+the next tick (a recording is unaffected). Deploy now, or after a failure:
+`ssh root@snore-tracker.epetersons.com 'systemctl start snore-autodeploy; journalctl -u snore-autodeploy -n 20'`.
 `curl https://snore.epetersons.com/api/health` shows the commit `snore-web` is running. Deploys never touch
 units: if a change touches `deploy/*` (units, `asound.conf`, polkit rule), re-run
 `deploy/install.sh`.
@@ -86,9 +87,7 @@ sed -i 's|^allowed-ips=.*|allowed-ips=192.168.0.3/32;192.168.0.2/32;|' \
     /etc/NetworkManager/system-connections/wg-home.nmconnection && nmcli con reload
 ```
 
-The n8n deploy can't reach the Pi while it's away (`snore.epetersons.com` points at its LAN
-address), so n8n emails a failure. Deploy by hand over the hotspot instead:
-`ssh pi@snore-tracker.local 'cd ~/snore-tracker && git pull --ff-only && uv sync --frozen --no-dev && systemctl restart snore-web'`.
+Deploys keep working while it's away: the Pi pulls from GitHub, so it only needs internet.
 
 ## Mic
 
@@ -125,8 +124,7 @@ snoring at or above `SNORE_THRESHOLD`. Real snores often score below 1.0, so set
 from what your own snoring scores.
 
 - **Start/Stop** runs `systemctl start|stop snore-record.service` as `pi`, allowed by
-  `deploy/polkit/50-snore.rules` (that unit, `snore-analyze.service` for Wake up, and
-  `snore-web.service` for deploys). `night_of()`
+  `deploy/polkit/50-snore.rules` (that unit, and `snore-analyze.service` for Wake up). `night_of()`
   adds 12 h, so a test recording before noon joins *this morning's* night and the next analysis
   **overwrites** it (clips included); after noon it joins the next night. Only Start when you mean it.
 - **Wake up** ends the recording and starts the analysis now instead of at 08:30, by running
@@ -135,7 +133,7 @@ from what your own snoring scores.
   before 08:30 afterwards: a new recording would overwrite the night with just those few minutes.
 - **Clip playback** is off by default. `touch ~/snore-data/.clip-playback` turns it on and `rm`
   turns it off; there's no restart. While it's off, `/api/clips` and `/clips/*` return 404.
-- No auth except on `/api/deploy`: LAN-only through NPM
+- No auth: LAN-only through NPM
   (`snore.epetersons.com` → `192.168.0.14:8000`), like `fitness`.
 - Logs: `journalctl -u snore-web -f`.
 

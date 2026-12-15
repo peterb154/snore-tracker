@@ -28,7 +28,8 @@ sudo mkdir -p /var/log/journal && sudo systemctl restart systemd-journald
 # Scripts that run as root get root-owned copies: pi can write ~/snore-tracker
 sudo install -m 755 -o root -g root deploy/wait-ntp.sh /usr/local/sbin/snore-wait-ntp
 sudo install -m 755 -o root -g root deploy/snore-leds.sh /usr/local/sbin/snore-leds
-# The noon git pull is replaced by the n8n webhook (POST /api/deploy)
+sudo install -m 755 -o root -g root deploy/autodeploy.sh /usr/local/sbin/snore-autodeploy
+# Retired: the noon git pull, then the n8n webhook (POST /api/deploy); snore-autodeploy polls now
 sudo systemctl disable --now snore-update.timer 2>/dev/null || true
 sudo rm -f /etc/systemd/system/snore-update.service /etc/systemd/system/snore-update.timer
 sudo cp deploy/snore-*.service deploy/snore-*.timer /etc/systemd/system/
@@ -36,7 +37,7 @@ sudo systemctl daemon-reload
 # Older installs enabled snore-record.service for boot resume; snore-record-boot does that now
 sudo systemctl disable snore-record.service 2>/dev/null || true
 sudo systemctl enable snore-record-boot.service  # boot-time resume, only inside the window
-sudo systemctl enable --now snore-record.timer snore-analyze.timer snore-post.timer
+sudo systemctl enable --now snore-record.timer snore-analyze.timer snore-post.timer snore-autodeploy.timer
 sudo systemctl enable snore-web.service
 sudo systemctl enable snore-leds.service
 sudo systemctl restart snore-leds.service  # pick up a changed script

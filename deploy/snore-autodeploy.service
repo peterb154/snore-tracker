@@ -1,0 +1,10 @@
+[Unit]
+Description=Snore tracker: deploy origin/main if it moved
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# oneshot has no start timeout by default: a hung fetch/sync would block deploys silently.
+TimeoutStartSec=15min
+ExecStart=/usr/local/sbin/snore-autodeploy
